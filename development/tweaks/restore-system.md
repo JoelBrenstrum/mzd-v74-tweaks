@@ -1,6 +1,6 @@
 # Restore System
 
-System command for firmware 74.00.324 and 74.00.333 (formerly Restore originals).
+System command for firmware 74.00.324, 74.00.331 and 74.00.333 (formerly Restore originals).
 It is an explicit reset of file backups, `LD_PRELOAD` shim directories referenced
 by restored service-manager configs, registered managed payloads and verified
 leftovers, not a factory reset or a migration engine. It replaces a separate

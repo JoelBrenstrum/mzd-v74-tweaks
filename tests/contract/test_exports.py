@@ -126,11 +126,11 @@ else:
         else:
             assert (complete[0]/'logs/nested/second log.txt').read_text()=='second\n'
         command(id_,['run']);assert len(list((usb/'exports'/id_).glob('*-complete')))==2
-    # Regression: the supported firmware comes from the manifest, so 74.00.333 works too.
-    for fw,expected in [('74.00.333','uninstalled\n'),('74.00.999','unavailable\n')]:
+    # Regression: the supported firmware comes from the manifest, so 74.00.331 and 74.00.333 work too.
+    for fw,expected in [('74.00.331','uninstalled\n'),('74.00.333','uninstalled\n'),('74.00.999','unavailable\n')]:
         write(version,'JCI_SW_VER="MAZ_CMU-150_'+fw+'"\n')
         r=command('backup-cmu',['status']);assert r.stdout==expected,(fw,r.stdout)
-        assert ('Requires firmware 74.00.324 74.00.333.' in r.stderr)==(expected=='unavailable\n'),r.stderr
+        assert ('Requires firmware 74.00.324 74.00.331 74.00.333.' in r.stderr)==(expected=='unavailable\n'),r.stderr
     write(version,'JCI_SW_VER="MAZ_CMU-150_74.00.333"\n');command('backup-cmu',['run'])
     assert len(list((usb/'exports/backup-cmu').glob('*-complete')))==3
     write(version,'JCI_SW_VER="MAZ_CMU-150_74.00.324"\n')

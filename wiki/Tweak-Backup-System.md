@@ -1,6 +1,6 @@
 # 💾 Backup System
 
-*Part of [All Tweaks](Tweaks) (Tools)* · Version **1.1.0** · Firmware **74.00.324 / 74.00.333**
+*Part of [All Tweaks](Tweaks) (Tools)* · Version **1.1.0** · Firmware **74.00.324 / 74.00.331 / 74.00.333**
 
 Creates and verifies backup archives of the `/jci` and `/etc` system folders (`jci.zip` and `etc.zip`) on your USB drive before you make any modifications.
 

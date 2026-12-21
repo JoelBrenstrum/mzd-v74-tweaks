@@ -1,6 +1,6 @@
 # Backup System
 
-System command for firmware 74.00.324 and 74.00.333 (read from the manifest, like every export worker). Select **Run** in the launcher, or invoke `sh run.sh run`. `status` is read-only and returns `uninstalled` when ready (displayed as Ready), or `unavailable` with a reason on stderr.
+System command for firmware 74.00.324, 74.00.331 and 74.00.333 (read from the manifest, like every export worker). Select **Run** in the launcher, or invoke `sh run.sh run`. `status` is read-only and returns `uninstalled` when ready (displayed as Ready), or `unavailable` with a reason on stderr.
 
 Creates `jci.zip` from `/jci` and `etc.zip` from `/etc` (`EXPORT_SOURCES`), preserving symbolic links; links in `/etc` that point into `/data`, `/config-mfg` or `/tmp` are stored as links, not followed. `/usr` is not included: it holds stock OEM binaries that no tweak changes. Verifies each archive with `unzip -t` before publishing the completed folder. Progress shows preparation, archive creation and verification, plus elapsed time; it is not a byte percentage. Allow 20?30 minutes and keep vehicle power on.
 
