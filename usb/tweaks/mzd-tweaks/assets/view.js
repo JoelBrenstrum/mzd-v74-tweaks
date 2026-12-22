@@ -120,6 +120,49 @@
         return list;
     }
 
+    var ICON_SETS = [
+        { id: 'stock', defaultLabel: 'Default', defaultShortLabel: 'Default' },
+        { id: 'line', defaultLabel: 'Line', defaultShortLabel: 'Line' },
+        { id: 'solid', defaultLabel: 'Solid', defaultShortLabel: 'Solid' },
+        { id: 'tile', defaultLabel: 'Tile', defaultShortLabel: 'Tile' },
+        { id: 'minimal', defaultLabel: 'Minimal', defaultShortLabel: 'Minimal' }
+    ];
+
+    function iconSetOptions(state, tr) {
+        var list = [], i, set;
+        for (i = 0; i < ICON_SETS.length; i += 1) {
+            set = ICON_SETS[i];
+            list.push({
+                id: 'icons-' + set.id,
+                key: 'icons_' + set.id,
+                value: set.id,
+                label: tr('icons_' + set.id, set.defaultLabel),
+                shortLabel: tr('icons_short_' + set.id, set.defaultShortLabel)
+            });
+        }
+        return list;
+    }
+
+    var ICON_PACKS = [
+        { id: 'stock', defaultLabel: 'Default', defaultShortLabel: 'Default' },
+        { id: 'modern', defaultLabel: 'Modern', defaultShortLabel: 'Modern' }
+    ];
+
+    function iconPackOptions(state, tr) {
+        var list = [], i, pack;
+        for (i = 0; i < ICON_PACKS.length; i += 1) {
+            pack = ICON_PACKS[i];
+            list.push({
+                id: 'icon-pack-' + pack.id,
+                key: 'icon_pack_' + pack.id,
+                value: pack.id,
+                label: tr('icon_pack_' + pack.id, pack.defaultLabel),
+                shortLabel: tr('icon_pack_short_' + pack.id, pack.defaultShortLabel)
+            });
+        }
+        return list;
+    }
+
     var AUDIO_SOURCES = [
         { id: 'audio_traffic_info', audioSourceId: 'TrafficInfo', text1Id: 'TrafficAlertsItem', defaultLabel: 'Traffic Alerts', japanOnly: true },
         { id: 'audio_fm_radio', audioSourceId: 'FMRadio', text1Id: 'FmRadio', defaultLabel: 'FM' },
@@ -451,6 +494,15 @@
                     label: tr('theme', 'Theme'),
                     options: themeOptions
                 },
+                {
+                    id: 'icon_pack_menu',
+                    key: 'icon_pack',
+                    type: 'choice',
+                    pageId: 'icon_pack',
+                    defaultValue: 'stock',
+                    label: tr('icon_pack', 'Icons package'),
+                    options: iconPackOptions
+                },
                 { id: 'section_main_menu', type: 'section', label: tr('section_main_menu', 'Main menu') },
                 { key: 'main_menu_loop', type: 'bool', label: tr('main_menu_loop', 'Main menu loop') },
                 {
@@ -470,6 +522,15 @@
                     defaultValue: 100,
                     label: tr('main_menu_coins_size', 'Main menu icons size'),
                     options: coinsSizeOptions
+                },
+                {
+                    id: 'main_menu_icons_menu',
+                    key: 'main_menu_icons',
+                    type: 'choice',
+                    pageId: 'icons',
+                    defaultValue: 'stock',
+                    label: tr('main_menu_icons', 'Main menu icons style'),
+                    options: iconSetOptions
                 },
                 {
                     key: 'main_menu_order_menu',

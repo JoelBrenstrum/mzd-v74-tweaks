@@ -274,6 +274,8 @@
             main_menu_loop: false,
             main_menu_coins_layout: 'ellipse',
             main_menu_coins_size: 100,
+            main_menu_icons: 'stock',
+            icon_pack: 'stock',
             main_menu_coins_glow: true,
             main_menu_com_aa_cp: false,
             main_menu_nav_aa_cp: false,
@@ -305,6 +307,10 @@
         var validCoinsSizes = [100, 80, 60];
         function isValidTheme(v) { return typeof v === 'string' && validThemes.indexOf(v) >= 0; }
         function isValidCoinsLayout(v) { return typeof v === 'string' && validCoinsLayouts.indexOf(v) >= 0; }
+        var validIconSets = ['stock', 'line', 'solid', 'tile', 'minimal'];
+        function isValidIconSet(v) { return typeof v === 'string' && validIconSets.indexOf(v) >= 0; }
+        var validIconPacks = ['stock', 'modern'];
+        function isValidIconPack(v) { return typeof v === 'string' && validIconPacks.indexOf(v) >= 0; }
         function isValidCoinsSize(v) { return typeof v === 'number' && validCoinsSizes.indexOf(v) >= 0; }
         var validDateModes = ['off', 'weekday', 'month_text', 'month_numeric'];
         function isValidDateMode(v) { return typeof v === 'string' && validDateModes.indexOf(v) >= 0; }
@@ -337,6 +343,14 @@
                 } else if (name === 'main_menu_coins_layout') {
                     if (!isValidCoinsLayout(settings[name])) {
                         settings[name] = (initial && isValidCoinsLayout(initial[name])) ? initial[name] : schemaDefaults[name];
+                    }
+                } else if (name === 'main_menu_icons') {
+                    if (!isValidIconSet(settings[name])) {
+                        settings[name] = (initial && isValidIconSet(initial[name])) ? initial[name] : schemaDefaults[name];
+                    }
+                } else if (name === 'icon_pack') {
+                    if (!isValidIconPack(settings[name])) {
+                        settings[name] = (initial && isValidIconPack(initial[name])) ? initial[name] : schemaDefaults[name];
                     }
                 } else if (name === 'main_menu_coins_size') {
                     if (!isValidCoinsSize(settings[name])) {
@@ -416,6 +430,16 @@
                     settings[args.key] = args.value;
                 } else if (args.key === 'main_menu_coins_layout') {
                     if (!isValidCoinsLayout(args.value)) {
+                        throw new Error('Invalid setting value');
+                    }
+                    settings[args.key] = args.value;
+                } else if (args.key === 'main_menu_icons') {
+                    if (!isValidIconSet(args.value)) {
+                        throw new Error('Invalid setting value');
+                    }
+                    settings[args.key] = args.value;
+                } else if (args.key === 'icon_pack') {
+                    if (!isValidIconPack(args.value)) {
                         throw new Error('Invalid setting value');
                     }
                     settings[args.key] = args.value;
