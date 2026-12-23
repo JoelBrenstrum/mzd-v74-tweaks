@@ -1,12 +1,13 @@
 # `sysinfo.sh` — Standalone CMU Hardware & Health Collector
 
-`sysinfo.sh` is a standalone, read-only diagnostic script for the Mazda Connect CMU. It collects hardware identity, eMMC wear metrics, kernel/dmesg logs, runtime health, vehicle telemetry from SMDB, and D-Bus diagnostic state, then writes the results to a USB drive.
+`sysinfo.sh` is a standalone, read-only diagnostic script for the Mazda Connect CMU. It collects hardware identity, eMMC wear metrics, kernel/dmesg logs, runtime health, vehicle telemetry from SMDB, D-Bus diagnostic state, and the versions of installed programs and libraries, then writes the results to a USB drive.
 
 ## What it is for
 
 Use `sysinfo.sh` when you need a single snapshot of a physical CMU for:
 
 - **Hardware and firmware identification**: checking part numbers, `/jci/version.ini`, kernel version/cmdline, WCP vs. legacy board strapping GPIOs, and Wi-Fi/Bluetooth (`wl12xx`) or USB hardware.
+- **Software versions**: which programs and libraries the CMU has, for [CMU software versions](../CMU-software-versions.md).
 - **CMU health triage**: inspecting eMMC `life_time` and `pre_eol_info`, thermal zones, CPU frequency scaling, memory usage, filesystem space/inodes, watchdog GPIO state, top processes, and `dmesg` errors/warnings.
 - **Vehicle & SMDB telemetry inspection**: dumping SMDB vehicle namespaces and decoding key metrics (battery SOC, speed, RPM, engine load, temperatures, fuel gauge, gear/lever, trip distance, and fuel economy).
 - **Fault / state diagnostics**: querying JCI D-Bus system/ACC state and `com.jci.vbs.diag` introspection, and scanning `dmesg` and `/var/log/running_log` for DTC-like fault codes.
@@ -14,6 +15,7 @@ Use `sysinfo.sh` when you need a single snapshot of a physical CMU for:
 ## Safety & side effects
 
 - **Read-only on the CMU**: the script does not modify CMU system files, configuration, installed tweaks, or running services.
+- **Network**: when the CMU has a default route, the script sends one HTTPS `HEAD` request to `github.com` and one to `release-assets.githubusercontent.com`. Without a connection it sends nothing.
 - **USB remounting**: only if the stick is mounted read-only, the script remounts it read-write to create `sysinfo/`, and it restores read-only (after `sync`) when finished or interrupted. A stick that was already writable (for example under a running launcher) is left writable.
 - The script exits with status `1` and a message on `stderr` if the stick is not mounted, the read-write remount or `mkdir` fails, output cannot be written completely, or the final read-only remount fails (in that case do not remove the stick).
 
@@ -34,6 +36,8 @@ Use `sysinfo.sh` when you need a single snapshot of a physical CMU for:
    sh /tmp/mnt/sda1/scripts/sysinfo.sh
    ```
 
+   In Scripts Runner set **Timeout** to `5 minutes`. For the GitHub check, join Wi-Fi first.
+
 3. Wait for completion. When finished, the script prints:
 
    ```text
@@ -49,11 +53,12 @@ All output is written to `<output-base>/sysinfo/` (for example `/tmp/mnt/sda1/sy
 | File | Contents |
 | --- | --- |
 | `sysinfo.txt` | Structured report with `=== <SECTION> ===` headings summarizing all checks and decoded SMDB values. |
+| `versions.md` | Program, library, kernel and storage facts as Markdown tables, and the GitHub check. Made for copying into [CMU software versions](../CMU-software-versions.md); it holds no serial numbers, addresses or network names. |
 | `smdb-dump.txt` | Full raw dump (`smdb-read -v`) of SMDB namespaces `vdm_vdt_current_data`, `vdm`, `vdm_vdt_history_data`, and `vdm_history_data` (collected first so `sysinfo.txt` can grep highlights from it; holds a one-line reason if `smdb-read` is missing or not executable). |
 | `dmesg-full.log` | Complete, unfiltered `dmesg` ring buffer, captured once before the report; the report's dmesg sections filter this copy. |
 
 > [!NOTE]
-> `smdb-dump.txt` and `dmesg-full.log` are raw vehicle/CMU dumps. `sysinfo.txt` masks MAC addresses and only counts (never copies) `/var/log/running_log` matches, but still carries device and vehicle data. Do not commit or publish any of them.
+> `smdb-dump.txt` and `dmesg-full.log` are raw vehicle/CMU dumps. `sysinfo.txt` masks MAC addresses and only counts (never copies) `/var/log/running_log` matches, but still carries device and vehicle data. Do not commit or publish any of them. Only `versions.md` is meant for sharing; read it first.
 
 ## What `sysinfo.txt` collects
 

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Standalone CMU hardware and health collector.
-# Read-only on the CMU. Writes to $USB_MOUNT/sysinfo/ when $USB_MOUNT is set,
+# Read-only on the CMU. With Wi-Fi connected it also opens two HTTPS connections
+# to GitHub to record what TLS the CMU can negotiate. Writes to $USB_MOUNT/sysinfo/ when $USB_MOUNT is set,
 # otherwise to the mounted sd[a-z][0-9]* USB drive containing this script, or
 # /tmp/sysinfo/ when not run from a mounted USB drive. Remounts a USB stick
 # read-write only if it is mounted read-only, restoring that state on exit.
@@ -10,6 +11,7 @@ set -u
 
 PROC_MOUNTS=${PROC_MOUNTS:-/proc/mounts}
 SMDB_BIN=/jci/smdb/smdb-read
+OPERA_BIN=${OPERA_BIN:-/jci/opera/opera}
 SMDB_LD_PATH=/jci/lib:/usr/lib:/lib
 DTC_RE='dtc|(^|[^0-9a-z])[bcpu][0-3][0-9a-f]{3}([^0-9a-z]|$)'
 SMDB_HIGHLIGHT_RE='=== SMDB:|volt|batt|soc|odo|dist|dstnc|tot|mile|dtc|fault|istop|i_stop|eloop|oil|fuel|temp|eng|speed|rpm|gear'
@@ -83,6 +85,9 @@ OUT="$OUT_BASE/sysinfo"
 REPORT="$OUT/sysinfo.txt"
 SMDB_DUMP="$OUT/smdb-dump.txt"
 DMESG_LOG="$OUT/dmesg-full.log"
+VERSIONS="$OUT/versions.md"
+LIB_DIRS=${LIB_DIRS:-/lib /usr/lib /jci/lib}
+BIN_DIRS=${BIN_DIRS:-/bin /sbin /usr/bin /usr/sbin}
 
 restore_ro() {
     [ "$REMOUNTED" = 1 ] || return 0
@@ -211,6 +216,263 @@ dbus_query() {
     dbus_rc=$?
     [ "$dbus_rc" -eq 0 ] || printf '(dbus-send failed, exit %s; 124/143 = timeout)\n' "$dbus_rc"
 }
+
+table() {
+    printf '\n## %s\n\n| %s | %s |\n| --- | --- |\n' "$1" "$2" "$3"
+}
+
+row() {
+    row_value=$(printf '%s' "$2" | tr '|\n\r\t' '/   ' | mask_mac)
+    printf '| %s | %s |\n' "$1" "${row_value:-(no output)}"
+}
+
+# capture CMD...: sets CAPTURED to the output, or to the reason there is none.
+capture() {
+    CAPTURED=$(run_t 5 "$@" </dev/null 2>&1)
+    capture_rc=$?
+    [ -n "$CAPTURED" ] || CAPTURED="no output (exit $capture_rc)"
+}
+
+# program NAME [MATCH VERSION_ARG...]: without VERSION_ARG the program is located but never started.
+program() {
+    name=$1
+    found=$(command -v "$name" 2>/dev/null)
+    if [ -z "$found" ]; then
+        row "\`$name\`" 'not installed'
+        return
+    fi
+    real=$(readlink -f "$found" 2>/dev/null)
+    case "$real" in
+        */busybox) row "\`$name\`" 'BusyBox applet'; return ;;
+    esac
+    if [ "$#" -lt 3 ]; then
+        row "\`$name\`" "installed (\`${real:-$found}\`), version not queried"
+        return
+    fi
+    match=$2; shift 2
+    capture "$found" "$@"
+    row "\`$name\`" "$(printf '%s\n' "$CAPTURED" | awk -v want="$match" '
+        NF && first == "" { first = $0 }
+        NF && !hit && index($0, want) { first = $0; hit = 1 }
+        END { print substr(first, 1, 200) }')"
+}
+
+library() {
+    lib_found=''
+    for lib_dir in $LIB_DIRS; do
+        for lib_file in "$lib_dir/$1".so "$lib_dir/$1".so.* "$lib_dir/$1"-[0-9]*.so; do
+            [ -e "$lib_file" ] || continue
+            case "$lib_file" in *.py) continue ;; esac
+            lib_real=$(readlink -f "$lib_file")
+            case " $lib_found " in
+                *" $lib_real "*) ;;
+                *) lib_found="${lib_found:+$lib_found }$lib_real" ;;
+            esac
+        done
+    done
+    row "\`$1\`" "${lib_found:-not found}"
+}
+
+find_library() {
+    for lib_dir in $LIB_DIRS; do
+        [ ! -e "$lib_dir/$1" ] || { printf '%s\n' "$lib_dir/$1"; return; }
+    done
+}
+
+# newest_symbol PREFIX LIBRARY: the newest symbol version a shim or program may require.
+newest_symbol() {
+    symbol_file=$(find_library "$2")
+    [ -n "$symbol_file" ] || { row "Newest \`$1\` in \`$2\`" 'library not found'; return; }
+    row "Newest \`$1\` in \`$2\`" "$(strings "$symbol_file" | awk -v prefix="$1" '
+        index($0, prefix) == 1 {
+            version = substr($0, length(prefix) + 1)
+            if (version !~ /^[0-9]+(\.[0-9]+)*$/) next
+            split(version, part, ".")
+            rank = part[1] * 1000000 + part[2] * 1000 + part[3]
+            if (rank > best) { best = rank; newest = version }
+        }
+        END { print newest == "" ? "none found" : prefix newest }')"
+}
+
+openssl_details() {
+    command -v openssl >/dev/null 2>&1 || { row 'OpenSSL' 'not installed'; return; }
+    crypto_file=$(find_library libcrypto.so.1.0.0)
+    if [ -n "$crypto_file" ]; then
+        row "Version inside \`$crypto_file\`" "$(strings "$crypto_file" |
+            grep -o 'OpenSSL [0-9][0-9.a-z]*  *[0-9]* [A-Z][a-z]* [0-9]*' | head -n 1)"
+    fi
+    capture openssl s_client -help
+    for option in -tls1_1 -tls1_2 -servername; do
+        case "$CAPTURED" in
+            *"$option"*) row "\`s_client $option\`" yes ;;
+            *) row "\`s_client $option\`" no ;;
+        esac
+    done
+    capture openssl ciphers
+    row 'AES-GCM ciphers' "$(printf '%s\n' "$CAPTURED" | tr ':' '\n' | grep -c GCM)"
+    if printf x | run_t 5 openssl dgst -sha256 >/dev/null 2>&1; then
+        row 'SHA-256 digests' yes
+    else
+        row 'SHA-256 digests' no
+    fi
+}
+
+curl_details() {
+    command -v curl >/dev/null 2>&1 || return 0
+    capture curl --version
+    for field in Protocols Features; do
+        row "\`curl\` $field" "$(printf '%s\n' "$CAPTURED" | awk -v want="$field:" '
+            index($0, want) == 1 { print substr($0, length(want) + 2) }')"
+    done
+}
+
+lua_module() {
+    command -v lua >/dev/null 2>&1 || return 0
+    capture lua -e "local ok, m = pcall(require, '$1'); print(ok and tostring(type(m) == 'table' and (m._VERSION or m.version) or 'installed, no version') or 'not installed')"
+    row "Lua module \`$1\`" "$CAPTURED"
+}
+
+mount_row() {
+    row "$1" "$(awk -v mp="$2" '$2 == mp { value = $3 ", " $4 } END { print value == "" ? "not a separate mount" : value }' "$PROC_MOUNTS" 2>&1)"
+}
+
+github_host() {
+    CAPTURED=$(printf 'HEAD / HTTP/1.0\r\nHost: %s\r\n\r\n' "$1" |
+        run_t 20 openssl s_client -connect "$1:443" -servername "$1" -ign_eof 2>&1)
+    row "$1" "$(printf '%s\n' "$CAPTURED" | awk '
+        { gsub(/\r/, "") }
+        /^HTTP\// && !http { http = 1; out = out $0 "; " }
+        /^ *Protocol *:/ && !proto { proto = 1; sub(/^ *Protocol *: */, ""); out = out $0 "; " }
+        /^ *Cipher *:/ && !cipher { cipher = 1; sub(/^ *Cipher *: */, ""); out = out $0 "; " }
+        /error:|errno|unknown option|not found/ && !err { err = 1; out = out substr($0, 1, 160) "; " }
+        NF { last = $0 }
+        END { sub(/; $/, "", out); print out == "" ? "failed: " substr(last, 1, 160) : out }')"
+}
+
+write_versions() {
+    printf '# CMU software versions\n\n'
+    printf 'Written by `sysinfo.sh`. It has no serial numbers, addresses or network names, but read it before sharing.\n'
+
+    table 'System' 'Item' 'Value'
+    row 'Firmware' "$(awk -F'"' '/^JCI_SW_VER=/ { ver = $2 } /^JCI_SW_VER_PATCH=/ { patch = $2 }
+        END { print ver " " patch }' /jci/version.ini 2>&1)"
+    row 'OS build' "$(awk -F'"' '/^JCI_BUILD_SERVER_OS_TARG=/ { print $2 }' /jci/version.ini 2>&1)"
+    row 'Kernel' "$(uname -srm 2>&1)"
+    row 'CPU' "$(awk -F': *' '/^(Processor|model name)/ && !cpu { cpu = $2 } /^Features/ && !features { features = $2 }
+        END { print cpu "; " features }' /proc/cpuinfo 2>&1)"
+    row 'Memory' "$(awk '/^MemTotal:/ { print $2 " " $3 }' /proc/meminfo 2>&1)"
+    row 'File systems' "$(awk '{ printf "%s ", $NF }' /proc/filesystems 2>&1)"
+    if [ -e /proc/config.gz ]; then row 'Kernel configuration' '/proc/config.gz'; else row 'Kernel configuration' 'not available'; fi
+    row 'BusyBox' "$(busybox 2>&1 | head -n 1)"
+    row 'PATH' "$PATH"
+
+    table 'Programs' 'Program' 'Version'
+    program openssl OpenSSL version
+    program curl curl --version
+    program wget Wget --version
+    program ssh OpenSSH -V
+    program sshd OpenSSH -V
+    program unzip UnZip -v
+    program zip 'This is Zip' -v
+    program lua Lua -v
+    program luac Lua -v
+    program sqlite3 3. -version
+    program strace strace -V
+    program gdbserver gdbserver --version
+    program dbus-daemon Daemon --version
+    program ip iproute2 -V
+    program tc iproute2 -V
+    program iptables iptables --version
+    program iw iw --version
+    program iwconfig Wireless --version
+    program wpa_supplicant wpa_supplicant -v
+    program wpa_cli wpa_cli -v
+    program hostapd hostapd -v
+    program dnsmasq Dnsmasq --version
+    program dhcpcd dhcpcd --version
+    program udhcpd
+    program pppd pppd --version
+    program udevadm '' --version
+    program syslog-ng syslog-ng --version
+    program gst-launch-0.10 GStreamer --version
+    program gst-inspect-0.10 GStreamer --version
+    program aplay aplay --version
+    program fbset
+    program i2cget i2cget -V
+    program e2fsck e2fsck -V
+    program tune2fs tune2fs
+    program nandwrite nandwrite --version
+    program bluetoothd
+    program weston
+    program Xorg
+    program python Python --version
+    program perl perl --version
+    if [ -r "$OPERA_BIN" ]; then
+        row "\`$OPERA_BIN\`" "$(strings "$OPERA_BIN" | grep -o 'Opera 1[0-9][.][0-9]*' | head -n 1)"
+    else
+        row "\`$OPERA_BIN\`" 'not installed'
+    fi
+
+    table 'Program features' 'Feature' 'Value'
+    openssl_details
+    curl_details
+    lua_module socket
+    lua_module posix
+    lua_module ssl
+    lua_module cjson
+    lua_module lsqlite3
+
+    table 'Libraries' 'Library' 'Installed files'
+    for lib_name in libc libpthread libstdc++ libgcc_s libssl libcrypto libgnutls libcurl libz libbz2 liblzma \
+        libsqlite3 libdbus-1 libglib-2.0 libxml2 libexpat liblua libgstreamer-0.10 libasound libbluetooth \
+        libnl libusb-1.0 libudev libwayland-client libEGL libGLESv2 libfreetype libpng libpng12 libjpeg; do
+        library "$lib_name"
+    done
+    newest_symbol GLIBC_ libc.so.6
+    newest_symbol GLIBCXX_ libstdc++.so.6
+    newest_symbol CXXABI_ libstdc++.so.6
+
+    table 'Storage' 'Location' 'Type and options'
+    mount_row '`/`' /
+    mount_row '`/tmp`' /tmp
+    mount_row '`/data_persist`' /data_persist
+    [ -z "$USB_MOUNT" ] || mount_row 'USB stick' "$USB_MOUNT"
+    for space_dir in / /tmp /data_persist; do
+        row "Free space for \`$space_dir\`" "$(df -k "$space_dir" 2>/dev/null | awk 'NR > 1 { free = $(NF - 2) } END { print free == "" ? "unknown" : free " KiB" }')"
+    done
+
+    printf '\n## All programs outside BusyBox\n'
+    for bin_dir in $BIN_DIRS; do
+        printf '\n%s:\n\n```text\n' "$bin_dir"
+        find "$bin_dir" -type f 2>/dev/null | awk -F/ '{ print $NF }' | sort | tr '\n' ' '
+        printf '\n```\n'
+    done
+}
+
+write_network() {
+    table 'GitHub access' 'Check' 'Result'
+    row 'Interfaces with an IPv4 address' "$(ifconfig 2>/dev/null | awk '
+        /^[^ \t]/ { name = $1; sub(/:$/, "", name) }
+        /inet / && name != "lo" { names = names name " " }
+        END { print names == "" ? "none" : names }')"
+    route_dev=$(route -n 2>/dev/null | awk '$1 == "0.0.0.0" { print $NF; exit }')
+    if [ -z "$route_dev" ]; then
+        # A default route can sit in a policy table, which "route" does not show.
+        route_dev=$(ip route show table all 2>/dev/null |
+            awk '$1 == "default" { for (i = 2; i < NF; i++) if ($i == "dev" && $(i + 1) != "lo") { print $(i + 1); exit } }')
+    fi
+    if [ -z "$route_dev" ]; then
+        row 'Internet connection' 'no default route; join Wi-Fi and run again'
+        return
+    fi
+    row 'Default route' "$route_dev"
+    command -v openssl >/dev/null 2>&1 || return 0
+    github_host github.com
+    github_host release-assets.githubusercontent.com
+}
+
+write_versions > "$VERSIONS" 2>&1
+versions_wr=$?
 
 # Capture dmesg once; every dmesg section filters this copy.
 if dmesg > "$DMESG_LOG" 2>&1; then
@@ -479,8 +741,11 @@ dump_wr=$?
 } > "$REPORT" 2>&1
 report_wr=$?
 
+# Last, so a slow connection cannot cost the other results.
+write_network >> "$VERSIONS" 2>&1 || versions_wr=1
+
 rc=0
-if [ "$dump_wr" -ne 0 ] || [ "$report_wr" -ne 0 ] || [ ! -s "$REPORT" ]; then
+if [ "$dump_wr" -ne 0 ] || [ "$report_wr" -ne 0 ] || [ "$versions_wr" -ne 0 ] || [ ! -s "$REPORT" ]; then
     printf 'ERROR: failed to write complete output to %s (disk full or write error); results may be truncated.\n' "$OUT" >&2
     rc=1
 fi
